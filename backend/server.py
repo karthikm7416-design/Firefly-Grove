@@ -1,5 +1,7 @@
+
 """Firefly Grove back end: JSON API + static files. Standard library only."""
-import hashlib, hmac, json, os, re, secrets, time
+
+import hashlib, hmac, json, os, re, secrets, time, traceback
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from dotenv import load_dotenv
@@ -17,12 +19,14 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL is not set. Check your .env file.")
 
+
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = os.environ.get("DB_PATH", str(ROOT / "database" / "grove.db"))
 SECURE = os.environ.get("COOKIE_SECURE") == "1"
 SESSION_SECONDS = 30 * 86400
 UNLOCK_SECONDS = 600
 FAILS = {}  # email -> recent failed password times
+
 
 def db():
     return psycopg.connect(
@@ -147,8 +151,13 @@ def child_json(con, c, day):
     # Changed ? to %s for PostgreSQL
     skills = {r["game"]: {"lv": r["level"], "ok": r["ok"], "tries": r["tries"], "run": r["streak"]}
               for r in con.execute("SELECT * FROM skills WHERE child_id=%s", (c["id"],))}
-    history = [dict(r) for r in con.execute(
-        "SELECT day, seconds, answers, correct FROM daily WHERE child_id=%s ORDER BY day DESC LIMIT 7", (c["id"],))]
+    history = [
+        {"day": r["day"].isoformat(), "seconds": r["seconds"],
+         "answers": r["answers"], "correct": r["correct"]}
+        for r in con.execute(
+            "SELECT day, seconds, answers, correct FROM daily WHERE child_id=%s ORDER BY day DESC LIMIT 7",
+            (c["id"],))
+    ]
     secs = next((h["seconds"] for h in history if h["day"] == day), 0)
     return {"id": c["id"], "name": c["name"], "avatar": c["avatar"], "stars": c["stars"],
             "limit": c["daily_limit"], "pace": c["pace"], "wordMs": c["word_ms"],
@@ -216,7 +225,7 @@ class Handler(SimpleHTTPRequestHandler):
         except ApiError as e:
             self.reply(e.status, {"error": e.message})
         except Exception:
-            self.log_error("server error on %s", self.path)
+            traceback.print_exc()
             self.reply(500, {"error": "Server error"})
         finally:
             con.close()
